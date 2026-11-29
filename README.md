@@ -54,7 +54,7 @@ Copies the plugin (`index.ts`, `capture.ts`, `tui.tsx`, `spy-core.ts`, `rpc.ts`,
 
 ## Credits
 
-Inspired by [HarnessSpy](https://github.com/chrisnas/harness-spy) by Chris Nas.
+Inspired by [HarnessSpy](https://github.com/chrisnas/HarnessSpy) by Chris Nas.
 
 ## License
 
