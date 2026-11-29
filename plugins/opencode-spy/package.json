@@ -1,0 +1,16 @@
+{
+  "name": "opencode-spy",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Session vitals for opencode v2: per-tool latency, per-step cost, cross-session history, /spy dashboard",
+  "main": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": { "import": "./tui.tsx" }
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.4",
+    "@opentui/solid": ">=0.4",
+    "solid-js": "^1.9.12"
+  }
+}

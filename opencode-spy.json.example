@@ -1,0 +1,15 @@
+{
+  "capture": true,
+  "port": 7717,
+  "maxSessionMB": 256,
+  "tailMB": 32,
+  // "unlimited" disables the per-session seal (or 0); number = MB cap
+  "flushMs": 500,
+  "bufferMax": 5000,
+  "redactSecrets": false,
+  "captureFat": [],
+  "captureChatParams": false,
+  "captureChatMessagesTransform": false,
+  "captureChatSystemTransform": false,
+  "captureSessionCompacting": false
+}

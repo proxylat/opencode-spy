@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OpencodeSpy</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --bg: #0e0e0f; --panel: #161618; --panel2: #1c1c1f; --border: #2a2a2e;
+    --text: #e6e6e6; --muted: #8a8a8a; --accent: #5b9cf5; --ok: #66bb6a;
+    --err: #ef5350; --blue: #6aa8ff;
+    --rowhover: #1a1a1d; --rowsel: #22304a; --rowmatch: #2c2410; --rowselmatch: #3a3220;
+    --zebra: #1e1e1e; --rowopen: #23232a; --split: #2e4a73;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --bg: #f2f2f4; --panel: #ffffff; --panel2: #ececf0; --border: #d9d9de;
+    --text: #1b1b1e; --muted: #6d6d74; --accent: #1a56db; --ok: #2e7d32;
+    --err: #d32f2f; --blue: #1565c0;
+    --rowhover: #e9e9ee; --rowsel: #d5e2f8; --rowmatch: #fff0b3; --rowselmatch: #e9dcab;
+    --zebra: #f4f4f6; --rowopen: #e6e6ec; --split: #9db9dd;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--mono); display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { font-size: 13px; margin: 0 4px 0 0; letter-spacing: .5px; }
+  header h1 span { color: var(--accent); }
+  header .sp { flex: 1; }
+  select, input, button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; font: inherit; }
+  button { cursor: pointer; }
+  button.on { border-color: var(--ok); color: var(--ok); }
+  main { flex: 1; display: flex; min-height: 0; }
+  #tree { flex: 1 1 58%; overflow: auto; padding: 6px 0 20px; min-width: 0; }
+  #vsplit { flex: none; width: 7px; cursor: col-resize; border-left: 1px solid var(--border); }
+  #vsplit:hover, #vsplit.drag, #hsplit:hover, #hsplit.drag { background: var(--split); }
+  #side { flex: 1 1 42%; display: flex; flex-direction: column; min-width: 0; }
+  #detail { flex: 1 1 46%; overflow: auto; padding: 10px 12px; min-height: 0; }
+  #hsplit { flex: none; height: 7px; cursor: row-resize; border-top: 1px solid var(--border); }
+  #raw { flex: 1 1 54%; overflow: auto; padding: 10px 12px; min-height: 0; }
+  #findbar { display: none; align-items: center; gap: 8px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  #findbar.open { display: flex; }
+  #findbar input { flex: 1; }
+  #status { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tnode { white-space: nowrap; }
+  .trow { display: flex; gap: 6px; align-items: baseline; padding: 1px 10px 1px 0; cursor: pointer; }
+  .trow:hover { background: var(--rowhover); }
+  .trow.sel { background: var(--rowsel); }
+  .trow.match { background: var(--rowmatch); }
+  .trow.sel.match { background: var(--rowselmatch); }
+  .trow.turndiv { cursor: default; margin-top: 4px; padding-top: 3px; font-size: 13px; border-top: 1px solid var(--border); }
+  .trow.turndiv:hover { background: none; }
+  .car { color: var(--muted); width: 14px; flex: none; display: inline-block; text-align: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lbl .dim { color: var(--muted); }
+  .lbl .red { color: var(--err); }
+  .lbl .blue { color: var(--blue); }
+  .lbl .green { color: var(--ok); }
+  .i0 { padding-left: 8px; } .i1 { padding-left: 26px; } .i2 { padding-left: 44px; }
+  .i3 { padding-left: 62px; } .i4 { padding-left: 80px; }
+  .sess { font-weight: bold; }
+  .card { background: var(--panel); border-radius: 0 8px 8px 0; border-left: 3px solid var(--muted); margin: 8px 10px 8px 26px; overflow: hidden; }
+  .card.asst { border-left-color: #7c4dff; }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px 4px; font-size: 15px; font-weight: bold; cursor: pointer; }
+  .card-head .dim { color: var(--muted); font-size: 12px; font-weight: normal; }
+  .card-body { padding: 0 0 6px; }
+  .card-body .trow { padding: 4px 0 4px 12px; border-bottom: 1px solid var(--border); }
+  .card-body > .tnode:nth-child(even) > .trow { background: var(--zebra); }
+  .card-body .trow:hover { background: var(--rowhover); }
+  .card-body .trow.open { background: var(--rowopen); }
+  .card-body .trow.sel { background: var(--rowsel); }
+  .card-body .trow.match { background: var(--rowmatch); }
+  .card-body .trow.sel.match { background: var(--rowselmatch); }
+  h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 6px; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  td { border: 1px solid var(--border); padding: 3px 6px; vertical-align: top; word-break: break-all; }
+  td.k { width: 130px; color: var(--muted); }
+  pre { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 8px; overflow: auto; max-height: 100%; white-space: pre-wrap; word-break: break-all; margin: 0; }
+  .empty { color: var(--muted); padding: 20px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Opencode<span>Spy</span></h1>
+  <select id="kind">
+    <option value="">all blocks</option>
+    <option value="user">prompts</option>
+    <option value="asst">responses</option>
+    <option value="tool">tool calls</option>
+    <option value="fail">failures</option>
+  </select>
+  <button id="live">live</button>
+  <button id="findbtn" title="search loaded sessions">⌕</button>
+  <span class="sp"></span>
+  <button id="theme" title="toggle light / dark">◐</button>
+  <button id="openfolder" title="show capture folder path">Open folder…</button>
+</header>
+<div id="findbar">
+  <input id="find" placeholder="find in loaded sessions…" />
+  <button id="prev">Previous</button>
+  <button id="next">Next</button>
+  <span id="status"></span>
+</div>
+<main>
+  <div id="tree"><div class="empty">loading sessions…</div></div>
+  <div id="vsplit" title="drag to resize"></div>
+  <div id="side">
+    <div id="detail"><div class="empty">no block selected</div></div>
+    <div id="hsplit" title="drag to resize"></div>
+    <div id="raw"><h3>Raw JSON</h3><div class="empty">no block selected</div></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const state = {
+  projects: [],          // [{name, display, sessions:[rollup...]}]
+  cache: new Map(),      // skey -> {events, tx}
+  open: new Set(),       // "p:name" "s:p/s" "a:key"
+  sel: null,             // selected session skey
+  selBlock: null,        // selected block key
+  live: null,
+  fetching: false,    // older-page fetch in flight
+  matches: [],           // [{skey, bkey}] find hits
+  matchIx: -1,
+  limits: new Map(),     // skey -> max blocks rendered (newest-first paging)
+  pages: new Map(),      // skey -> {oldest, done, project, session} older-events cursor
+  root: "",
+  dirty: false,
+}
+const skey = (p, s) => p + "/" + s
+
+async function api(path, params) {
+  const url = new URL(path, location.origin)
+  for (const [k, v] of Object.entries(params || {})) if (v != null) url.searchParams.set(k, v)
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(res.status)
+  return res.json()
+}
+
+// ---------- formatting ----------
+function fmtClock(at) {
+  const d = new Date(at)
+  return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0")
+}
+function fmtDT(at) {
+  const d = new Date(at)
+  const p = (n) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+function fmtDay(at) {
+  const M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+  const d = new Date(at)
+  const p = (n) => String(n).padStart(2, "0")
+  return `${d.getDate()} ${M[d.getMonth()]} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+function fmtCost(n) { return Number.isFinite(+n) && +n > 0 ? "$" + (+n).toFixed(2) : "" }
+function fmtTok(n) {
+  if (!n) return ""
+  if (n < 1000) return n + " tok"
+  return (n / 1000).toFixed(1) + "k tok"
+}
+function fmtDur(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return ""
+  if (ms < 1000) return Math.round(ms) + "ms"
+  if (ms < 60000) return (ms / 1000).toFixed(1) + "s"
+  return Math.floor(ms / 60000) + "m" + Math.round((ms % 60000) / 1000) + "s"
+}
+function trunc(s, n) { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s }
+function shortPaths(s) { return String(s ?? "").replace(/(~?\/[\w.\-~]+)+\/([\w.\-~]+)/g, "$2") }
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;") }
+
+// ---------- transcript model (agentsview-style conversation) ----------
+function toolLabel(t) {
+  if (t.name && t.name !== "tool") return t.name
+  const p = t.params || {}
+  if (typeof p.command === "string" && p.command) return "bash · " + trunc(p.command, 50)
+  if (typeof p.path === "string" && p.path) return (t.name && t.name !== "tool" ? t.name : "file") + " · " + trunc(p.path.split("/").pop(), 40)
+  const ks = Object.keys(p)
+  return (t.name || "tool") + (ks.length ? " · " + ks.slice(0, 3).join(",") : "")
+}
+
+function summarizeAnswer(a) {
+  if (a == null) return ""
+  if (typeof a === "string") return a
+  if (typeof a === "object") {
+    try {
+      return Object.entries(a).map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(", ")
+    } catch { return "" }
+  }
+  return String(a)
+}
+
+// bus events the capture drops by default (allowlisted via the four
+// captureChatParams / capture*Transform / captureSessionCompacting toggles)
+const FAT_TYPES = new Set(["chat.params", "experimental.chat.messages.transform",
+  "experimental.chat.system.transform", "experimental.session.compacting"])
+
+// message text out of a chat history entry (string or [{type:"text",text}])
+function fatText(c) {
+  if (typeof c === "string") return c
+  if (Array.isArray(c)) {
+    const out = []
+    for (const p of c) if (p && typeof p === "object" && p.type === "text" && typeof p.text === "string") out.push(p.text)
+    return out.join("\n")
+  }
+  return ""
+}
+
+// full-history snapshot block, or null when the input holds no messages
+function fatBlock(ev, input, label) {
+  const msgs = []
+  for (const s of (Array.isArray(input?.system) ? input.system : [])) {
+    const x = fatText(s)
+    if (x) msgs.push({ role: "system", text: x.slice(0, 2000) })
+  }
+  for (const m of (Array.isArray(input?.messages) ? input.messages : [])) {
+    if (!m || typeof m !== "object") continue
+    const x = fatText(m.content)
+    msgs.push({ role: String(m.role || "?"), text: (x || "[non-text content]").slice(0, 2000) })
+  }
+  if (!msgs.length) return null
+  const chars = msgs.reduce((n, m) => n + m.text.length, 0)
+  return {
+    key: "h" + ev.seq, kind: "fat", at: ev.at, ev, sub: label, seq: ev.seq, evs: [ev],
+    agent: null, failed: false, tools: [], msgs,
+    text: "fat " + label + " · " + msgs.length + " msgs · " + (chars / 1024).toFixed(1) + "k chars",
+  }
+}
+
+function buildTranscript(events) {
+  // Join hook tool names onto bus call ids (hook input.id == bus data.id).
+  const names = new Map(), after = new Map()
+  for (const ev of events) {
+    const inp = ev.payload?.input
+    if (ev.hook === "tool.execute.before" && inp?.id) names.set(inp.id, { tool: inp.tool || "tool", at: ev.at })
+    if (ev.hook === "tool.execute.after" && inp?.id) {
+      const b = names.get(inp.id)
+      after.set(inp.id, { dur: b ? ev.at - b.at : null, title: ev.payload?.output?.title })
+    }
+  }
+  const blocks = [], byKey = new Map()
+  const tx = { blocks, usage: null, created: null, sysHidden: 0, fat: 0, first: null, last: null }
+  const pendingUsers = [] // user blocks awaiting the answering step's agent
+  const getAsst = (mid, at) => {
+    const k = "a:" + mid
+    let b = byKey.get(k)
+    if (!b) {
+      b = { kind: "asst", key: k, mid, at, seq: null, deltas: [], reasoning: [], fullText: null, tools: [], steps: [], agent: null, model: null }
+      byKey.set(k, b); blocks.push(b)
+    }
+    return b
+  }
+  for (const ev of events) {
+    const pl = ev.payload || {}
+    if (typeof ev.at === "number") {
+      if (tx.first == null || ev.at < tx.first) tx.first = ev.at
+      if (tx.last == null || ev.at > tx.last) tx.last = ev.at
+    }
+    if (ev.hook === "chat.message") {
+      const inp = pl.input || pl.output || {}
+      const pr = inp.prompt || {}
+      const texts = (pr.text || "") + ""
+      const files = (pr.files || []).join(", ")
+      const k = "u:" + (inp.messageID || ev.seq)
+      const b = { kind: "user", key: k, at: ev.at, seq: ev.seq, text: texts, files, agent: null, evs: [ev] }
+      byKey.set(k, b); blocks.push(b); pendingUsers.push(b)
+      continue
+    }
+    if (ev.hook === "permission.ask") {
+      const k = "p:" + ev.seq
+      const b = { kind: "perm", key: k, at: ev.at, seq: ev.seq, tool: pl.input?.tool || "permission", title: pl.input?.title || "", evs: [ev] }
+      byKey.set(k, b); blocks.push(b)
+      continue
+    }
+    if (ev.hook === "command.execute.before") {
+      const inp = pl.input || {}
+      const k = "c:" + ev.seq
+      const b = { kind: "cmd", key: k, at: ev.at, seq: ev.seq, command: inp.command || "?", args: inp.arguments || "", evs: [ev] }
+      byKey.set(k, b); blocks.push(b)
+      continue
+    }
+    if (ev.hook !== "event") {
+      // fat snapshots arrive as direct hook lines: expandable full-history rows
+      if (typeof ev.hook === "string" && FAT_TYPES.has(ev.hook)) {
+        const b = fatBlock(ev, ev.payload?.input, ev.hook)
+        if (b) { tx.fat++; blocks.push(b) } else tx.sysHidden++
+      }
+      else tx.sysHidden++
+      continue
+    }
+    // v1 shape ({type, properties}) vs v2 shape ({type, data}); legacy
+    // captures also store the event type AS hook with the event as payload.
+    const t = pl.type ?? pl.properties?.type ?? (ev.hook !== "event" ? ev.hook : undefined)
+    const d = pl.data ?? pl.properties ?? {}
+    const mid = d.assistantMessageID
+    switch (t) {
+      case "session.created":
+      case "session.updated":
+      case "session.renamed":
+        tx.created = { title: d.title, slug: d.slug, dir: d.location?.directory, agent: d.agent, model: d.model?.id || d.model }
+        break
+      case "session.text.delta":
+        if (mid) { const b = getAsst(mid, ev.at); b.deltas.push(d.delta || ""); if (b.seq == null) b.seq = ev.seq; b.evs = (b.evs || []).concat(ev); b.genN = (b.genN || 0) + 1 }
+        break
+      case "session.text.started":
+        if (mid) { const gb = getAsst(mid, ev.at); if (gb.genStart == null) gb.genStart = ev.at }
+        break
+      case "session.text.ended":
+        if (mid) { const b = getAsst(mid, ev.at); b.fullText = d.text ?? b.fullText; if (b.seq == null) b.seq = ev.seq; b.evs = (b.evs || []).concat(ev); b.genEnd = ev.at }
+        break
+      case "session.reasoning.delta":
+        if (mid) { const b = getAsst(mid, ev.at); b.reasoning.push(d.delta || ""); if (b.seq == null) b.seq = ev.seq }
+        break
+      case "session.reasoning.started":
+        if (mid) getAsst(mid, ev.at)
+        break
+      case "session.tool.called": {
+        if (!mid) break
+        const b = getAsst(mid, ev.at)
+        const n = names.get(d.id)
+        b.tools.push({ callID: d.id, name: n?.tool || "tool", params: d.input || {}, at: ev.at, seq: ev.seq, status: "run", output: null, error: null, evs: [ev] })
+        break
+      }
+      case "session.tool.success": {
+        const b = mid ? byKey.get("a:" + mid) : null
+        const tool = b?.tools.find((x) => x.callID === d.id) || blocks.flatMap((x) => x.tools || []).find((x) => x.callID === d.id)
+        if (tool) {
+          tool.status = "ok"
+          tool.evs.push(ev)
+          const parts = Array.isArray(d.content) ? d.content.filter((x) => x?.type === "text").map((x) => x.text) : []
+          tool.output = parts.join("\n")
+          const a = after.get(d.id)
+          if (a?.dur != null) tool.dur = a.dur
+          if (a?.title) tool.title = a.title
+        }
+        break
+      }
+      case "session.compaction.started":
+        tx.blocks.push({ key: "c" + ev.seq, kind: "cmp", at: ev.at, seq: ev.seq, tools: [],
+          text: "compacting: " + (d.reason || d.trigger || "history full"),
+          failed: false, cmp: { reason: d.reason, trigger: d.trigger, model: d.modelID || d.model, provider: d.providerID || d.provider }, evs: [ev] })
+        break
+      case "session.compaction.failed":
+        tx.blocks.push({ key: "c" + ev.seq, kind: "cmp", at: ev.at, seq: ev.seq, tools: [],
+          text: "compaction failed: " + (d.error?.message || d.error?.name || "unknown error"),
+          failed: true, cmp: { error: d.error?.message || d.error?.name, trigger: d.trigger }, evs: [ev] })
+        break
+      case "session.compaction.ended": {
+        const m = (d.model && typeof d.model === "object") ? d.model : null
+        const mid2 = m ? (m.id || m.modelID) : (d.model || d.modelID)
+        tx.blocks.push({ key: "c" + ev.seq, kind: "cmp", at: ev.at, seq: ev.seq, tools: [],
+          text: "compacted (" + (mid2 || "model") + ")",
+          failed: false, cmp: { reason: d.reason, model: mid2, provider: m ? m.providerID : (d.provider || d.providerID), cost: d.cost, text: d.text }, evs: [ev] })
+        break
+      }
+      case "session.step.failed": {
+        // mark the owning response failed (red ball + fail filter) with the error
+        const msg = d.error?.message || d.error?.name || "step failed"
+        const amid = d.assistantMessageID || mid
+        const hit = amid ? (byKey.get("a:" + amid) || blocks.find((x) => x.kind === "asst" && x.mid === amid)) : null
+        if (hit) { hit.failed = true; hit.stepErr = msg; hit.evs = (hit.evs || []).concat(ev) }
+        else tx.blocks.push({ key: "a:" + (amid || ev.seq), mid: amid || "", kind: "asst", at: ev.at, seq: ev.seq,
+          steps: [], tools: [], todos: [], questions: [], userText: "", deltas: [], reasoning: [],
+          failed: true, stepErr: msg, evs: [ev] })
+        break
+      }
+      case "session.tool.failed": {
+        const b = mid ? byKey.get("a:" + mid) : blocks[blocks.length - 1]
+        const tool = b?.tools?.find((x) => x.callID === d.id)
+        if (tool) { tool.status = "fail"; tool.error = d.error?.message || "failed"; tool.evs.push(ev) }
+        else if (mid) { const ab = getAsst(mid, ev.at); ab.tools.push({ callID: d.id, name: names.get(d.id)?.tool || "tool", params: {}, at: ev.at, seq: ev.seq, status: "fail", error: d.error?.message || "failed", evs: [ev] }) }
+        break
+      }
+      case "session.step.started":
+        if (mid) { const b = getAsst(mid, ev.at); b.agent = d.agent || b.agent; b.model = (d.model && d.model.id) || d.model || b.model; b.stepStart = (typeof d.started === "number" ? d.started : null) ?? ev.at }
+        if (d.agent) { for (const u of pendingUsers) u.agent = u.agent || d.agent; pendingUsers.length = 0 }
+        break
+      case "session.step.ended": {
+        const b = mid ? byKey.get("a:" + mid) : null
+        if (b) {
+          const tok = d.tokens || {}
+          const step = {
+            tok: (tok.input || 0) + (tok.output || 0),
+            out: (tok.output || 0) + (tok.reasoning || 0),
+            cost: +d.cost || 0,
+            ms: (b.stepStart != null && typeof ev.at === "number") ? Math.max(0, ev.at - (b.lastEnd ?? b.stepStart)) : null,
+            end: ev.at,
+          }
+          b.steps.push(step)
+          b.stepTok = (b.stepTok || 0) + step.tok
+          b.stepOut = (b.stepOut || 0) + step.out
+          b.stepCost = (b.stepCost || 0) + step.cost
+          b.stepMs = (b.stepMs || 0) + (step.ms || 0)
+          b.lastEnd = ev.at
+          if (b.stepStart != null) b.dur = ev.at - b.stepStart
+        }
+        break
+      }
+      case "session.inbox.enqueued": {
+        const item = d.item || {}
+        if (item.type === "user") {
+          const p = item.payload || {}
+          // inbox redelivery: same prompt twice within 5s is a replay, not a new turn
+          const prev = blocks.length ? blocks[blocks.length - 1] : null
+          if (prev && prev.kind === "user" && prev.text === (p.text || "") && Math.abs(ev.at - prev.at) < 5000) {
+            prev.evs.push(ev)
+            break
+          }
+          const k = "u:" + (d.inboxID || ev.seq)
+          const b = { kind: "user", key: k, at: ev.at, seq: ev.seq, text: p.text || "", files: (p.files || []).join(", "), agent: null, evs: [ev] }
+          byKey.set(k, b); blocks.push(b); pendingUsers.push(b)
+        }
+        break
+      }
+      case "session.agent.selected":
+        blocks.push({ kind: "switch", key: "s:" + ev.seq, at: ev.at, seq: ev.seq, text: "agent " + (d.previous || "?") + " → " + (d.agent || "?"), evs: [ev] })
+        break
+      case "session.model.selected": {
+        const id = (x) => (typeof x === "string" ? x : (x && x.id)) || "?"
+        blocks.push({ kind: "switch", key: "s:" + ev.seq, at: ev.at, seq: ev.seq, text: "model " + id(d.previous) + " → " + id(d.model), evs: [ev] })
+        break
+      }
+      case "todo.updated": {
+        const todos = Array.isArray(d.todos) ? d.todos : []
+        const done = todos.filter((x) => x && (x.status === "completed" || x.status === "done")).length
+        const cur = todos.find((x) => x && x.status === "in_progress") || todos.find((x) => x && x.status === "pending") || {}
+        blocks.push({ kind: "todo", key: "t:" + ev.seq, at: ev.at, seq: ev.seq, text: done + "/" + todos.length + " done" + (cur.content ? " · " + cur.content : ""), todos, evs: [ev] })
+        break
+      }
+      case "question.asked": {
+        const qs = Array.isArray(d.questions) ? d.questions : []
+        const heads = qs.map((q) => (q && (q.header || q.question)) || "?").filter(Boolean)
+        blocks.push({ kind: "q", key: "q:" + (d.id || ev.seq), at: ev.at, seq: ev.seq, text: heads.length ? heads.join(" / ") : (qs.length + " questions"), questions: qs, evs: [ev] })
+        break
+      }
+      case "question.replied":
+      case "form.replied":
+        blocks.push({ kind: "q", key: "q:" + (d.requestID || d.id || ev.seq), at: ev.at, seq: ev.seq, text: "answered" + (d.answer != null ? ": " + summarizeAnswer(d.answer) : ""), answer: d.answer, evs: [ev] })
+        break
+      case "file.edited":
+        blocks.push({ kind: "file", key: "f:" + ev.seq, at: ev.at, seq: ev.seq, file: d.file || d.path || "?", evs: [ev] })
+        break
+      case "command.executed":
+        blocks.push({ kind: "cmd", key: "c:" + ev.seq, at: ev.at, seq: ev.seq, command: d.name || d.command || "?", args: d.arguments || "", evs: [ev] })
+        break
+      case "session.usage.updated":
+        if (d.tokens) tx.usage = { cost: +d.cost || 0, tokIn: +d.tokens.input || 0, tokOut: +d.tokens.output || 0 }
+        break
+      default:
+        // bus-wrapped fat snapshot (payload carries the inner type)
+        if (t != null && FAT_TYPES.has(t)) {
+          const b = fatBlock(ev, d.input, t)
+          if (b) { tx.fat++; blocks.push(b) } else tx.sysHidden++
+        }
+        else tx.sysHidden++
+    }
+  }
+  for (const b of blocks) {
+    if (b.kind === "asst") {
+      b.text = b.fullText ?? b.deltas.join("")
+      b.failed = b.tools.some((t) => t.status === "fail") || !!b.stepErr
+    }
+  }
+  return tx
+}
+
+function blockSearchText(b) {
+  if (b.kind === "user") return ("user " + (b.agent || "") + " " + b.text + " " + (b.files || "")).toLowerCase()
+  if (b.kind === "asst") return (b.text + " " + b.reasoning.join(" ") + " " + b.tools.map((t) => toolLabel(t) + " " + (t.output || "") + " " + (t.error || "")).join(" ")).toLowerCase()
+  if (b.kind === "perm") return (b.tool + " " + b.title).toLowerCase()
+  if (b.kind === "todo") return ("todo " + b.text).toLowerCase()
+  if (b.kind === "q") return ("question " + b.text + " " + (b.answer != null ? summarizeAnswer(b.answer) : "")).toLowerCase()
+  if (b.kind === "file") return ("file edited " + b.file).toLowerCase()
+  if (b.kind === "cmd") return ("command " + b.command + " " + b.args).toLowerCase()
+  if (b.kind === "cmp") return ("compact " + b.text + " " + (b.cmp?.text || "") + " " + (b.cmp?.reason || "") + " " + (b.cmp?.error || "")).toLowerCase()
+  if (b.kind === "switch") return ("switch " + b.text).toLowerCase()
+  return ""
+}
+
+function passes(b) {
+  const k = $("kind").value
+  if (!k) return true
+  if (k === "fail") return (b.kind === "asst" && b.failed) || b.kind === "perm"
+  if (k === "tool") return b.kind === "asst" && b.tools.length
+  return b.kind === k
+}
+
+// ---------- tree rendering ----------
+// (tree-guide prefixes removed; rows render with caret + dot only)
+function row(indent, caret, dot, html, onclick, cls, guide) {
+  const d = document.createElement("div")
+  d.className = "tnode i" + indent
+  const r = document.createElement("div")
+  r.className = "trow" + (cls ? " " + cls : "") + (caret === "▾" ? " open" : "")
+  if (caret) { const c = document.createElement("span"); c.className = "car"; c.textContent = caret; r.appendChild(c) }
+  { const s = document.createElement("span"); s.className = "dot" + (dot ? " " + dot : ""); r.appendChild(s) }
+  const l = document.createElement("span"); l.className = "lbl"; l.innerHTML = html
+  r.appendChild(l)
+  r.onclick = onclick
+  d.appendChild(r)
+  return d
+}
+
+function blockRow(indent, b, sessKey, extra, caret, onclick, guide) {
+  const isSel = state.selBlock === b.key
+  const isMatch = state.matches.some((m) => m.bkey === b.key && m.skey === sessKey)
+  let dot = null, html = ""
+  if (b.kind === "user") {
+    dot = "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      esc(trunc(b.text || "(empty prompt)", 120)) +
+      (b.files ? ' <span class="dim">· 📎 ' + esc(trunc(b.files, 40)) + "</span>" : "")
+  } else if (b.kind === "asst") {
+    const ok = b.tools.filter((t) => t.status === "ok").length
+    const fail = b.tools.filter((t) => t.status === "fail").length + (b.stepErr ? 1 : 0)
+    const segs = []
+    if (b.tools.length) segs.push(b.tools.length + " tool" + (b.tools.length > 1 ? "s" : ""))
+    if (b.reasoning.length) segs.push("reasoning")
+    const mname = typeof b.model === "string" ? b.model : b.model?.id || ""
+    if (mname) segs.unshift(esc(mname.split("/").pop()))
+    if (b.steps.length) {
+      segs.push(b.steps.length + " step" + (b.steps.length > 1 ? "s" : ""))
+      if (b.stepTok) segs.push(fmtTok(b.stepTok))
+    }
+    if (b.dur != null) segs.push(fmtDur(b.dur))
+    if (b.steps.length) {
+      const genMs = (b.genEnd > b.genStart) ? b.genEnd - b.genStart : 0
+      const outTok = b.stepOut || 0
+      const raw = genMs > 0 && outTok > 0 && (b.genN || 0) >= 2 ? outTok / (genMs / 1000) : 0
+      const tps = (raw > 0 && raw <= 2000) ? raw
+        : (b.stepMs > 500 && outTok ? outTok / (b.stepMs / 1000) : 0)
+      if (tps > 0) segs.push(tps.toFixed(1) + " tok/s")
+    }
+    const doneAt = b.genEnd ?? b.at
+    if (doneAt != null) segs.push(fmtClock(doneAt))
+    dot = fail ? "err" : "ok"
+    // merged turn row: time + block summary (agent shown once in the card header)
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " + esc(trunc(b.text || "(no text)", 140)) +
+      (segs.length ? ' <span class="dim">· ' + esc(segs.join(" · ")) + "</span>" : "") +
+      (fail ? ' <span class="red">failed' + (b.stepErr ? ": " + esc(trunc(b.stepErr, 100)) : "") + "</span>" : "")
+  } else if (b.kind === "perm") {
+    dot = "ok"
+    const tn = (b.tool && b.tool !== "permission") ? esc(b.tool) + " " : ""
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      (b.count > 1 ? "<b>" + b.count + "×</b> " : "") +
+      '<span class="red">permission</span> ' + tn + '<span class="dim">' + esc(trunc(b.title, 80)) + "</span>"
+  } else if (b.kind === "todo") {
+    dot = "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="blue">todo</span> <span class="dim">' + esc(trunc(b.text, 100)) + "</span>"
+  } else if (b.kind === "q") {
+    dot = "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="red">question</span> ' + esc(trunc(b.text, 140))
+  } else if (b.kind === "file") {
+    dot = "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="dim">edited</span> ' + esc(shortPaths(trunc(b.file, 100)))
+  } else if (b.kind === "cmd") {
+    dot = null
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="dim">/</span>' + esc(b.command) + (b.args ? ' <span class="dim">' + esc(trunc(b.args, 80)) + "</span>" : "")
+  } else if (b.kind === "switch") {
+    dot = null
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="dim">switch</span> ' + esc(trunc(b.text, 120))
+  } else if (b.kind === "cmp") {
+    dot = b.failed ? "err" : "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="blue">compact</span> ' + esc(trunc(b.text, 140)) +
+      (b.failed ? ' <span class="red">failed</span>' : "")
+  } else if (b.kind === "fat") {
+    dot = "ok"
+    html = '<span class="dim">' + esc(fmtClock(b.at)) + "</span> " +
+      '<span class="blue">fat</span> ' + esc(b.sub || "snapshot") +
+      " · " + b.msgs.length + " msgs"
+  }
+  const d = row(indent, caret || "", dot, html, onclick || (() => selectBlock(sessKey, b)), (isSel ? "sel" : "") + (isMatch ? " match" : "") + (extra || ""), guide)
+  d.firstChild.dataset.bkey = sessKey + "#" + b.key
+  return d
+}
+
+function toolRow(b, t, sessKey, guide, indent) {
+  const isSel = state.selBlock === b.key + ":" + t.callID
+  const dot = t.status === "fail" ? "err" : "ok"
+  const isRead = (t.name || "").toLowerCase() === "read"
+  const tail = t.status === "fail" ? ' <span class="red">' + esc(trunc(shortPaths(t.error) || "", 80)) + "</span>"
+    : t.title ? ' <span class="dim">' + esc(trunc(shortPaths(t.title), 80)) + "</span>"
+    : (!isRead && t.output) ? ' <span class="dim">' + esc(trunc(shortPaths(t.output), 80)) + "</span>" : ""
+  const html = '<span class="dim">' + esc(fmtClock(t.at)) + "</span> " + esc(shortPaths(toolLabel(t))) + (t.dur != null ? ' <span class="dim">· ' + esc(fmtDur(t.dur)) + "</span>" : "") + tail
+  const d = row(indent ?? 3, " ", dot, html, () => selectTool(sessKey, b, t), isSel ? "sel" : "", guide)
+  d.firstChild.dataset.bkey = sessKey + "#" + b.key + ":" + t.callID
+  return d
+}
+
+function bannerRow(kind, agent, at, guide) {
+  const cls = kind === "user" ? "blue" : "green"
+  const name = (kind === "user" ? "User" : "Agent") + (agent ? "(" + esc(agent) + ")" : "")
+  return row(2, "", null,
+    '<b><span class="' + cls + '">' + esc(name) + "</span></b> " +
+    '<span class="dim">· ' + esc(fmtClock(at)) + "</span>",
+    () => {}, "turndiv", guide)
+}
+
+// newest-first runs -> render plan with turn separator banners (user runs only;
+// asst runs render as merged label+summary rows, no banner).
+function turnBanners(runs) {
+  const plan = []
+  for (let ix = 0; ix < runs.length; ix++) {
+    const b = runs[ix].first
+    if (b.kind === "user") plan.push({ banner: "user", run: ix, agent: b.agent, at: b.at })
+    plan.push({ run: ix })
+  }
+  return plan
+}
+
+function renderTree() {
+  const t = $("tree")
+  const frag = document.createDocumentFragment()
+  if (!state.projects.length) { t.replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: "no captures yet — enable capture and use opencode" })); return }
+  for (const proj of state.projects) {
+    const pk = "p:" + proj.name
+    const pOpen = state.open.has(pk)
+    const label = proj.display && proj.display !== proj.name ? proj.display : proj.name
+    const lastActive = proj.sessions.reduce((m, s) => Math.max(m, s.mtime || 0), 0)
+    frag.appendChild(row(0, pOpen ? "▾" : "▸", null,
+      "<b>" + esc(label) + "</b>" + (proj.display && proj.display !== proj.name ? ' <span class="dim">' + esc(proj.name) + "</span>" : "") +
+      ' <span class="dim">· ' + proj.sessions.length + " session" + (proj.sessions.length === 1 ? "" : "s") +
+      (lastActive ? " · last " + esc(fmtDay(lastActive)) : "") + "</span>",
+      () => { pOpen ? state.open.delete(pk) : state.open.add(pk); renderTree() }))
+    if (!pOpen) continue
+    // one row per chat: subagent sessions nest under a same-project parent
+    const bySes = new Map(proj.sessions.map((s) => [s.session, s]))
+    const localKids = new Map()
+    for (const s of proj.sessions)
+      if (s.parent && bySes.has(s.parent)) {
+        if (!localKids.has(s.parent)) localKids.set(s.parent, [])
+        localKids.get(s.parent).push(s)
+      }
+    for (const k of localKids.values()) k.sort((a, b) => b.mtime - a.mtime)
+    const rows = []
+    const pushSes = (s, depth) => {
+      rows.push({ s, depth })
+      for (const k of localKids.get(s.session) || []) pushSes(k, depth + 1)
+    }
+    for (const s of proj.sessions)
+      if (!s.parent || !bySes.has(s.parent)) pushSes(s, 0)
+    for (let si = 0; si < rows.length; si++) {
+      const s = rows[si].s, depth = rows[si].depth
+      const nkids = (s.kids && s.kids.length) || (localKids.get(s.session) || []).length
+      const key = skey(s.project, s.session)
+      const sk = "s:" + key
+      const sOpen = state.open.has(sk)
+      const sLast = si === rows.length - 1
+      const NB = " "
+      const name = s.title || s.slug || s.session
+      const id8 = s.session
+      const segs = [s.turns + " prompt" + (s.turns === 1 ? "" : "s"), s.tools + " tool" + (s.tools === 1 ? "" : "s")]
+      if (s.tokOut) segs.push(fmtTok(s.tokOut))
+      if (s.cost) segs.push(fmtCost(s.cost))
+      if (nkids) segs.push(nkids + " subagent" + (nkids === 1 ? "" : "s"))
+      if (s.model) segs.push(s.model.split("/").pop())
+      frag.appendChild(row(Math.min(1 + depth, 4), sOpen ? "▾" : "▸", s.aborted ? "err" : "ok",
+        '<span class="dim">' + esc(fmtDay(s.startedAt || s.mtime)) + "</span> " +
+        "<b>" + esc(trunc(name, 60)) + '</b> <span class="dim">' + esc(id8) + " · " + esc(segs.join(" · ")) + "</span>",
+        () => { selectSession(key); sOpen ? state.open.delete(sk) : state.open.add(sk); renderTree() },
+        state.sel === key ? "sel" : "", sLast ? "└" : "├"))
+      if (!sOpen) continue
+      const c = state.cache.get(key)
+      if (!c) {
+        frag.appendChild(row(2, "", null, '<span class="dim">loading…</span>', () => {}, "", "└"))
+        loadSessionEvents(s.project, s.session)
+        continue
+      }
+      const tx = c.tx
+      const head = tx.created
+      const hsegs = []
+      if (head?.slug) hsegs.push(head.slug)
+      if (head?.dir) hsegs.push(head.dir.split("/").filter(Boolean).pop())
+      if (head?.agent || s.agent) hsegs.push(head?.agent || s.agent)
+      if (tx.usage) { if (tx.usage.tokOut) hsegs.push(fmtTok(tx.usage.tokOut) + " out"); if (tx.usage.cost) hsegs.push(fmtCost(tx.usage.cost)) }
+      const shown = []
+      tx.blocks.forEach((b, i) => {
+        if (!passes(b)) return
+        if (b.kind === "asst" && $("kind").value === "tool" && !b.tools.length) return
+        shown.push(b)
+      })
+      shown.reverse() // newest first
+      const runs = [] // collapse adjacent identical permission rows into one N× row
+      for (const b of shown) {
+        const g = runs[runs.length - 1]
+        if (b.kind === "perm" && g && g.first.kind === "perm" && g.first.tool === b.tool && g.first.title === b.title) g.items.push(b)
+        else if (b.kind === "perm") runs.push({ first: b, items: [b] })
+        else runs.push({ first: b })
+      }
+      const lim = state.limits.get(key) ?? 100
+      // build render entries first so tree guides know last-child positions
+      const entries = [] // {banner,agent,at} or {b,bk?,bOpen?,tools?}
+      let ownerBk = null // nearest newer asst run: perm rows below it collapse with it
+      for (const p of turnBanners(runs)) {
+        if (p.run >= lim) continue
+        if (p.banner) { if (p.banner === "user") ownerBk = null; entries.push({ banner: p.banner, agent: p.agent, at: p.at }); continue }
+        const g = runs[p.run]
+        const b = g.items && g.items.length > 1 ? Object.assign({}, g.first, { count: g.items.length }) : g.first
+        if (b.kind === "user") ownerBk = null
+        if (b.kind === "perm" && ownerBk && !state.open.has(ownerBk)) continue
+        if (b.kind === "asst") {
+          const bk = "b:" + key + "#" + b.key
+          const bOpen = state.open.has(bk)
+          ownerBk = bk
+          entries.push({ b, bk, bOpen, tools: (bOpen && b.tools.length && $("kind").value !== "fail") ? b.tools : [] })
+          continue
+        }
+        if (b.kind === "fat") {
+          // full-history snapshot: messages render as child rows when open
+          const bk = "f:" + key + "#" + b.key
+          const bOpen = state.open.has(bk)
+          entries.push({ b, bk, bOpen, tools: bOpen ? b.msgs.map((m, i) => ({ callID: "fat" + i, name: "💬 " + m.role, params: null, output: m.text, status: "ok", at: b.at, seq: i, error: null, evs: [] })) : [] })
+          continue
+        }
+        entries.push({ b })
+      }
+      // header closes the summary (session row + header); turns below form their own group
+      frag.appendChild(row(2, "", null,
+        '<span class="dim">' + esc(fmtDT(tx.first ?? s.startedAt ?? s.mtime)) +
+        (tx.last && tx.last !== tx.first ? " → " + esc(fmtClock(tx.last)) + " · " + esc(fmtDur(tx.last - tx.first)) : "") +
+        (hsegs.length ? " · " + esc(hsegs.join(" · ")) : "") +
+        (tx.fat ? " · " + tx.fat + " fat" : "") +
+        (tx.sysHidden ? " · +" + tx.sysHidden + " system" : "") + "</span>", () => {}, "", "└"))
+      const moreFollows = runs.length > lim
+      // group chronological rows into cards: each user prompt is a USER card;
+      // consecutive assistant rows (same agent) form one ASSISTANT card.
+      // other rows (permission/questions/todos/…) join the open ASSISTANT card.
+      const chrono = [...entries].reverse()
+      const groups = []
+      let cur = null
+      const flush = () => { if (cur && cur.items.length) groups.push(cur); cur = null }
+      for (const e of chrono) {
+        if (e.banner) { flush(); continue }
+        if (e.b?.kind === "user") { flush(); groups.push({ role: "user", agent: e.b?.agent || "", items: [e] }); continue }
+        const ag = e.b?.agent || ""
+        if (e.b?.kind === "asst") {
+          if (!cur || cur.role !== "asst" || (cur.agent && ag && cur.agent !== ag)) { flush(); cur = { role: "asst", agent: ag, items: [] } }
+          else if (!cur.agent && ag) cur.agent = ag
+          cur.items.push(e); continue
+        }
+        if (!cur || cur.role !== "asst") { flush(); cur = { role: "asst", agent: ag, items: [] } }
+        cur.items.push(e)
+      }
+      flush()
+      groups.reverse() // newest first
+      for (const g of groups) {
+        const items = [...g.items].reverse() // newest first within the card
+        const at = items[items.length - 1].b?.at
+        const card = document.createElement("div")
+        const sub = g.role === "asst" && g.agent === "general"
+        card.className = "card " + g.role + (sub ? " sub" : "")
+        const head = document.createElement("div"); head.className = "card-head"
+        const nm = document.createElement("span")
+        const disp = g.agent === "general" ? "subagent" : g.agent
+        nm.textContent = g.role === "user" ? "USER" + (disp ? " (" + disp + ")" : "") : "ASSISTANT" + (disp ? " (" + disp + ")" : "")
+        const tm = document.createElement("span"); tm.className = "dim"; tm.textContent = at != null ? fmtClock(at) : ""
+        head.append(nm, tm)
+        head.onclick = () => selectBlock(key, items[0].b)
+        card.appendChild(head)
+        const body = document.createElement("div"); body.className = "card-body"
+        for (const e of items) {
+          if (e.bk) {
+            const ee = e
+            // caret only when expansion reveals rows (text-only turns and empty snapshots have none)
+            const hasX = ((ee.b.tools?.length || 0) + (ee.b.msgs?.length || 0)) > 0
+            body.appendChild(blockRow(0, ee.b, key, "", !hasX ? " " : ee.bOpen ? "▾" : "▸",
+              () => { selectBlock(key, ee.b); ee.bOpen ? state.open.delete(ee.bk) : state.open.add(ee.bk); renderTree() }, ""))
+            ee.tools.forEach((tool) => body.appendChild(toolRow(ee.b, tool, key, "", 1)))
+            continue
+          }
+          body.appendChild(blockRow(0, e.b, key, "", " ", () => selectBlock(key, e.b), ""))
+        }
+        card.appendChild(body)
+        frag.appendChild(card)
+      }
+      const pg = state.pages.get(key)
+      const moreOlder = !moreFollows && pg && !pg.done && pg.oldest != null
+      if (moreFollows || moreOlder) {
+        frag.appendChild(row(2, "", null,
+          moreFollows
+            ? '<span class="dim">load more … (showing ' + Math.min(lim, runs.length) + " of " + runs.length + ")</span>"
+            : '<span class="dim">' + (state.fetching ? "loading older events …" : "load older events …") + "</span>",
+          () => {
+            if (moreFollows) { state.limits.set(key, lim + 100); renderTree() }
+            else loadOlderEvents(key)
+          }, "", "└"))
+      }
+    }
+  }
+  t.replaceChildren(frag)
+  updateStatus()
+}
+
+function updateStatus() {
+  let n = 0
+  for (const c of state.cache.values()) n += c.events.length
+  let s = "Loaded " + n + " event" + (n === 1 ? "" : "s") + " from " + state.cache.size + " session" + (state.cache.size === 1 ? "" : "s")
+  if (state.matches.length) s += " · match " + (state.matchIx + 1) + " of " + state.matches.length
+  $("status").textContent = s
+}
+
+// ---------- detail pane ----------
+function showDetail(title, rows, rawObj, at) {
+  const d = $("detail")
+  d.replaceChildren()
+  const h1 = document.createElement("h3"); h1.textContent = title
+  const table = document.createElement("table")
+  const all = at != null ? [["date", fmtDT(at)], ...rows] : rows
+  for (const [k, v] of all) {
+    const tr = document.createElement("tr")
+    const kd = document.createElement("td"); kd.className = "k"; kd.textContent = k
+    const vd = document.createElement("td"); vd.textContent = String(v).slice(0, 6000)
+    tr.append(kd, vd); table.appendChild(tr)
+  }
+  d.append(h1, table)
+  const r = $("raw")
+  r.replaceChildren()
+  const det = document.createElement("details")
+  const sum = document.createElement("summary"); sum.textContent = "Raw JSON"
+  const pre = document.createElement("pre"); pre.textContent = JSON.stringify(rawObj, null, 2).slice(0, 40000)
+  det.append(sum, pre); r.append(det)
+}
+
+function markSel(sessKey, bkey) {
+  for (const el of document.querySelectorAll(".trow")) el.classList.remove("sel")
+  const el = document.querySelector('.trow[data-bkey="' + sessKey + "#" + bkey + '"]')
+  if (el) el.classList.add("sel")
+}
+
+function selectBlock(sessKey, b) {
+  state.sel = sessKey
+  state.selBlock = b.key
+  markSel(sessKey, b.key)
+  if (b.kind === "user") {
+    showDetail("Prompt", [["at", new Date(b.at).toISOString()], ["agent", b.agent || ""], ["text", b.text || "(empty)"], ["attachments", b.files || "(none)"]], b.evs, b.at)
+  } else if (b.kind === "asst") {
+    const rows = [["at", new Date(b.at).toISOString()], ["model", b.model || ""], ["agent", b.agent || ""]]
+    if (b.dur != null) rows.push(["duration", fmtDur(b.dur)])
+    b.steps.forEach((s, i) => rows.push(["step " + (i + 1),
+      fmtTok(s.tok) + " · " + fmtCost(s.cost) + (s.ms != null ? " · " + fmtDur(s.ms) : "") +
+      (s.ms > 500 && s.out ? " · " + (s.out / (s.ms / 1000)).toFixed(1) + " tok/s" : "") +
+      (s.end != null ? " · " + fmtClock(s.end) : "")]))
+    rows.push(["response", b.text || "(no text)"])
+    if (b.reasoning.length) rows.push(["reasoning", b.reasoning.join("")])
+    b.tools.forEach((t, i) => rows.push(["tool " + (i + 1), toolLabel(t) + (t.status === "fail" ? " FAILED: " + t.error : "")]))
+    showDetail("Assistant response", rows, b.evs || b.tools.flatMap((t) => t.evs), b.at)
+  } else if (b.kind === "perm") {
+    showDetail("Permission", [["at", new Date(b.at).toISOString()], ["tool", b.tool], ["title", b.title]], b.evs, b.at)
+  } else if (b.kind === "todo") {
+    const rows = [["at", new Date(b.at).toISOString()]]
+    ;(b.todos || []).forEach((x, i) => rows.push(["todo " + (i + 1) + " [" + ((x && x.status) || "?") + "]", (x && x.content) || ""]))
+    showDetail("Todos", rows, b.evs, b.at)
+  } else if (b.kind === "q") {
+    const rows = [["at", new Date(b.at).toISOString()]]
+    ;(b.questions || []).forEach((x, i) => rows.push(["q" + (i + 1) + (x && x.header ? ": " + x.header : ""), (x && x.question) || ""]))
+    if (b.answer !== undefined) rows.push(["answer", summarizeAnswer(b.answer)])
+    showDetail("Question", rows, b.evs, b.at)
+  } else if (b.kind === "file") {
+    showDetail("File edit", [["at", new Date(b.at).toISOString()], ["file", b.file]], b.evs, b.at)
+  } else if (b.kind === "cmd") {
+    showDetail("Command", [["at", new Date(b.at).toISOString()], ["command", b.command], ["arguments", b.args || "(none)"]], b.evs, b.at)
+  } else if (b.kind === "switch") {
+    showDetail("Switch", [["at", new Date(b.at).toISOString()], ["change", b.text]], b.evs, b.at)
+  } else if (b.kind === "cmp") {
+    const c = b.cmp || {}
+    const rows = [["at", new Date(b.at).toISOString()]]
+    if (c.reason) rows.push(["reason", c.reason])
+    if (c.trigger) rows.push(["trigger", c.trigger])
+    if (c.model) rows.push(["model", c.model])
+    if (c.provider) rows.push(["provider", c.provider])
+    if (c.error) rows.push(["error", c.error])
+    if (c.cost) rows.push(["cost", fmtCost(c.cost)])
+    if (c.text) rows.push(["summary", c.text])
+    showDetail("Compaction", rows, b.evs, b.at)
+  } else if (b.kind === "fat") {
+    // full-history snapshot: first 50 messages in detail, rest via row expansion
+    const rows = [["at", new Date(b.at).toISOString()], ["event", b.sub || ""], ["messages", String(b.msgs.length)]]
+    b.msgs.slice(0, 50).forEach((m, i) => rows.push(["#" + (i + 1) + " " + m.role, m.text]))
+    if (b.msgs.length > 50) rows.push(["…", (b.msgs.length - 50) + " more — expand the row"])
+    showDetail("History snapshot", rows, b.evs, b.at)
+  }
+}
+
+function selectTool(sessKey, b, t) {
+  state.sel = sessKey
+  state.selBlock = b.key + ":" + t.callID
+  markSel(sessKey, b.key + ":" + t.callID)
+  const rows = [["at", new Date(t.at).toISOString()], ["tool", t.name], ["status", t.status]]
+  if (t.dur != null) rows.push(["duration", fmtDur(t.dur)])
+  if (t.title) rows.push(["title", t.title])
+  rows.push(["input", JSON.stringify(t.params)])
+  if (t.output) rows.push(["output", t.output])
+  if (t.error) rows.push(["error", t.error])
+  showDetail("Tool call", rows, t.evs, t.at)
+}
+
+// ---------- loading ----------
+function scheduleRender() {
+  if (state.dirty) return
+  state.dirty = true
+  requestAnimationFrame(() => { state.dirty = false; renderTree() })
+}
+
+async function loadSessionEvents(project, session) {
+  const key = skey(project, session)
+  if (state.cache.has(key)) return
+  try {
+    const data = await api("/api/events", { project, session, limit: 20000 })
+    const events = data.events || []
+    state.pages.set(key, { oldest: data.oldestIdx ?? null, done: !!data.exhausted || !events.length, project, session })
+    state.cache.set(key, { events, tx: buildTranscript(events) })
+    scheduleRender()
+  } catch {}
+}
+
+// Older page for cursor paging (positional: never overlaps, never skips).
+async function loadOlderEvents(key) {
+  const pg = state.pages.get(key)
+  const ent = state.cache.get(key)
+  if (!pg || pg.done || pg.oldest == null || !ent || state.fetching) return
+  state.fetching = true
+  renderTree()
+  try {
+    const data = await api("/api/events", { project: pg.project, session: pg.session, limit: 20000, before: pg.oldest })
+    const older = data.events || []
+    if (older.length) {
+      ent.events = [...older, ...ent.events].sort((a, b) => (a.at || 0) - (b.at || 0))
+      ent.tx = buildTranscript(ent.events)
+      pg.oldest = data.oldestIdx ?? pg.oldest
+    }
+    if (!older.length || data.exhausted) pg.done = true
+  } catch {}
+  state.fetching = false
+  renderTree()
+}
+
+async function loadSessions() {
+  const data = await api("/api/sessions")
+  state.root = data.root || ""
+  const byProj = new Map()
+  for (const s of data.sessions || []) {
+    if (!byProj.has(s.project)) byProj.set(s.project, { name: s.project, display: s.projectName || s.project, sessions: [] })
+    byProj.get(s.project).sessions.push(s)
+  }
+  state.projects = [...byProj.values()]
+  for (const p of state.projects) p.sessions.sort((a, b) => (b.startedAt || b.mtime || 0) - (a.startedAt || a.mtime || 0))
+  renderTree()
+}
+
+function stopLive() {
+  if (state.live) { state.live.close(); state.live = null }
+  $("live").classList.remove("on")
+}
+
+function selectSession(key) {
+  if (state.sel !== key) stopLive()
+  state.sel = key
+  const [project, session] = key.split("/")
+  loadSessionEvents(project, session)
+}
+
+// ---------- live ----------
+$("live").onclick = () => {
+  if (state.live) { stopLive(); return }
+  if (!state.sel) return
+  const [project, session] = state.sel.split("/")
+  const url = new URL("/api/live", location.origin)
+  url.searchParams.set("project", project)
+  url.searchParams.set("session", session)
+  const source = new EventSource(url)
+  state.live = source
+  $("live").classList.add("on")
+  source.onmessage = (m) => {
+    try {
+      const ev = JSON.parse(m.data)
+      const c = state.cache.get(state.sel)
+      if (!c || c.events.some((e) => e.seq === ev.seq && e.hook === ev.hook && e.src === ev.src)) return
+      c.events.push(ev)
+      if (c.events.length > 20000) c.events.splice(0, c.events.length - 20000)
+      c.tx = buildTranscript(c.events)
+      scheduleRender()
+    } catch {}
+  }
+  source.onerror = () => stopLive()
+  source.addEventListener("reset", () => {
+    state.cache.delete(state.sel)
+    loadSessionEvents(project, session)
+  })
+}
+$("kind").onchange = renderTree
+$("theme").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light")
+$("openfolder").onclick = async () => {
+  try {
+    if (!state.root) state.root = (await api("/api/root")).root
+    await navigator.clipboard.writeText(state.root)
+    $("status").textContent = "capture folder copied: " + state.root + "  (browser cannot open OS folders — paste into your file manager)"
+  } catch {
+    $("status").textContent = "capture folder: " + (state.root || "unknown")
+  }
+}
+
+// ---------- find ----------
+function runFind(dir) {
+  const q = $("find").value.trim().toLowerCase()
+  if (!q) { state.matches = []; state.matchIx = -1; renderTree(); return }
+  state.matches = []
+  for (const [key, c] of state.cache) {
+    for (const b of c.tx.blocks) {
+      if (blockSearchText(b).includes(q)) state.matches.push({ skey: key, bkey: b.key })
+    }
+  }
+  if (!state.matches.length) { state.matchIx = -1; $("status").textContent = "no matches in loaded sessions — expand more sessions to search wider"; return }
+  state.matchIx = dir > 0 ? 0 : state.matches.length - 1
+  gotoMatch()
+}
+function stepFind(dir) {
+  if (!state.matches.length) { runFind(dir); return }
+  state.matchIx = (state.matchIx + dir + state.matches.length) % state.matches.length
+  gotoMatch()
+}
+function gotoMatch() {
+  const m = state.matches[state.matchIx]
+  if (!m) return
+  const [project, session] = m.skey.split("/")
+  state.open.add("p:" + project)
+  state.open.add("s:" + m.skey)
+  state.open.add("b:" + m.skey + "#" + m.bkey)
+  const c = state.cache.get(m.skey)
+  if (c) {
+    const ix = c.tx.blocks.findIndex((x) => x.key === m.bkey)
+    const b = c.tx.blocks[ix]
+    if (b && b.kind === "perm") // perm hides with its turn: open the nearest newer asst too
+      for (let j = ix + 1; j < c.tx.blocks.length; j++)
+        if (c.tx.blocks[j].kind === "asst") { state.open.add("b:" + m.skey + "#" + c.tx.blocks[j].key); break }
+    renderTree()
+    if (b) {
+      selectBlock(m.skey, b)
+      const el = document.querySelector('.trow[data-bkey="' + m.skey + "#" + m.bkey + '"]')
+      if (el) el.scrollIntoView({ block: "center" })
+    }
+  } else renderTree()
+  updateStatus()
+}
+// ---------- theme ----------
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t === "light" ? "light" : "dark"
+  try { localStorage.setItem("spy-theme", document.documentElement.dataset.theme) } catch {}
+}
+try { if (localStorage.getItem("spy-theme") === "light") document.documentElement.dataset.theme = "light" } catch {}
+// ---------- resizable panes ----------
+function loadSplit() {
+  try { return JSON.parse(localStorage.getItem("spy-split") || "{}") } catch { return {} }
+}
+function saveSplit(s) {
+  try { localStorage.setItem("spy-split", JSON.stringify(s)) } catch {}
+}
+function wireSplit(id, horizontal, def) {
+  const el = $(id)
+  if (!el) return
+  const apply = (f) => {
+    f = Math.min(0.88, Math.max(0.12, f))
+    if (id === "vsplit") { $("tree").style.flex = "1 1 " + (f * 100) + "%"; $("side").style.flex = "1 1 " + ((1 - f) * 100) + "%" }
+    else { $("detail").style.flex = "1 1 " + (f * 100) + "%"; $("raw").style.flex = "1 1 " + ((1 - f) * 100) + "%" }
+    return f
+  }
+  let last = apply(typeof loadSplit()[id] === "number" ? loadSplit()[id] : def)
+  el.onmousedown = (e) => {
+    e.preventDefault()
+    el.classList.add("drag")
+    const r = el.parentElement.getBoundingClientRect()
+    const move = (ev) => {
+      last = apply(horizontal ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width)
+    }
+    const up = () => {
+      document.removeEventListener("mousemove", move)
+      document.removeEventListener("mouseup", up)
+      el.classList.remove("drag")
+      const s = loadSplit(); s[id] = last; saveSplit(s)
+    }
+    document.addEventListener("mousemove", move)
+    document.addEventListener("mouseup", up)
+  }
+}
+wireSplit("vsplit", false, 0.58)
+wireSplit("hsplit", true, 0.46)
+$("find").onkeydown = (e) => {
+  if (e.key === "Enter") { e.shiftKey ? stepFind(-1) : stepFind(1); e.preventDefault() }
+  if (e.key === "Escape") { $("findbar").classList.remove("open"); $("find").blur() }
+}
+$("findbtn").onclick = () => {
+  const bar = $("findbar")
+  bar.classList.toggle("open")
+  if (bar.classList.contains("open")) $("find").focus()
+  else $("find").blur()
+}
+$("next").onclick = () => stepFind(1)
+$("prev").onclick = () => stepFind(-1)
+
+document.addEventListener("keydown", (e) => {
+  if (document.activeElement === $("find")) return
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+  const c = state.sel && state.cache.get(state.sel)
+  if (!c) return
+  const rows = c.tx.blocks.filter(passes)
+  if (!rows.length) return
+  let i = rows.findIndex((b) => b.key === state.selBlock)
+  i = e.key === "ArrowDown" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1)
+  if (i < 0) i = 0
+  selectBlock(state.sel, rows[i])
+  const el = document.querySelector('.trow[data-bkey="' + state.sel + "#" + rows[i].key + '"]')
+  if (el) el.scrollIntoView({ block: "nearest" })
+  e.preventDefault()
+})
+
+loadSessions().catch((e) => { $("tree").innerHTML = '<div class="empty">failed to load sessions: ' + esc(e) + "</div>" })
+</script>
+</body>
+</html>
