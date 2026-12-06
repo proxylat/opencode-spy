@@ -14,6 +14,6 @@
   },
   "devDependencies": {
     "@oxlint/plugins": "^1.95.0",
-    "oxlint": "^1.95.0"
+    "oxlint": "^1.96.0"
   }
 }
