@@ -9,7 +9,7 @@
 
 import http from "node:http"
 import { promises as fsp, createReadStream, existsSync } from "node:fs"
-import { readFileSync } from "node:fs"
+import { readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, dirname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -630,8 +630,36 @@ async function summarize(files) {
   return { lines, hooks, types, first, last }
 }
 
-const server = http.createServer(async (req, res) => {
+export function isAllowedHost(host, port = PORT) {
+  if (!isString(host)) return false
+  const normalized = host.toLowerCase()
+
+  return (
+    normalized === `127.0.0.1:${port}` ||
+    normalized === `localhost:${port}` ||
+    normalized === `[::1]:${port}`
+  )
+}
+
+export function isAllowedOrigin(origin, port = PORT) {
+  if (origin === undefined) return true
+
+  if (!isString(origin)) return false
+  const normalized = origin.toLowerCase()
+
+  return (
+    normalized === `http://127.0.0.1:${port}` ||
+    normalized === `http://localhost:${port}` ||
+    normalized === `http://[::1]:${port}`
+  )
+}
+
+export const server = http.createServer(async (req, res) => {
   try {
+    if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) {
+      return send(res, 403, { error: "forbidden" })
+    }
+
     const url = new URL(req.url, `http://${HOST}`)
     const path = url.pathname
 
@@ -767,6 +795,18 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
-server.listen(PORT, HOST, () => {
-  console.log(`OpencodeSpy viewer  http://${HOST}:${PORT}  (data: ${ROOT})`)
-})
+function isMainModule() {
+  if (!process.argv[1]) return false
+
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isMainModule()) {
+  server.listen(PORT, HOST, () => {
+    console.log(`OpencodeSpy viewer  http://${HOST}:${PORT}  (data: ${ROOT})`)
+  })
+}
