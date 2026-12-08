@@ -789,8 +789,10 @@ export const server = http.createServer(async (req, res) => {
 
     send(res, 404, { error: "not found" })
   } catch (error) {
+    console.error("[opencode-spy] request failed:", error)
+
     try {
-      send(res, 500, { error: String(error) })
+      send(res, 500, { error: "internal server error" })
     } catch {}
   }
 })
