@@ -34,43 +34,63 @@ function configuredSafetyMarkers(option: unknown): readonly string[] {
   return markers.length > 0 ? markers : DEFAULT_SAFETY_MARKERS;
 }
 
-function markerPattern(markers: readonly string[]): RegExp {
-  const alternation = markers
-    .map((marker) => marker.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
-    .join("|");
-  return new RegExp(
-    String.raw`(?:^|[^\p{L}\p{N}_])(?:${alternation})\s*:\s*\S`,
-    "u",
-  );
+const NON_WORD_CHAR = /[^\p{L}\p{N}_]/u;
+const NON_SPACE_CHAR = /\S/u;
+const SPACE_CHAR = /\s/u;
+
+function hasMarkerJustification(text: string, markers: readonly string[]): boolean {
+  for (const marker of markers) {
+    if (marker.length === 0) continue;
+    let from = 0;
+    while (from <= text.length - marker.length) {
+      const idx = text.indexOf(marker, from);
+      if (idx === -1) break;
+      const beforeOk = idx === 0 || NON_WORD_CHAR.test(text[idx - 1]);
+      if (beforeOk) {
+        let pos = idx + marker.length;
+        while (pos < text.length && SPACE_CHAR.test(text[pos])) pos += 1;
+        if (pos < text.length && text[pos] === ":") {
+          pos += 1;
+          while (pos < text.length && SPACE_CHAR.test(text[pos])) pos += 1;
+          if (pos < text.length && NON_SPACE_CHAR.test(text[pos])) {
+            return true;
+          }
+        }
+      }
+      from = idx + 1;
+    }
+  }
+  return false;
 }
 
 function hasSafetyJustificationBefore(
   sourceCode: SourceCode,
   owner: ESTree.Node,
   assertion: TypeAssertion,
-  pattern: RegExp,
+  markers: readonly string[],
 ): boolean {
   return sourceCode
     .getCommentsBefore(owner)
     .some(
-      (comment) => comment.end <= assertion.start && pattern.test(comment.value),
+      (comment) =>
+        comment.end <= assertion.start && hasMarkerJustification(comment.value, markers),
     );
 }
 
 function hasSafetyComment(
   sourceCode: SourceCode,
   node: TypeAssertion,
-  pattern: RegExp,
+  markers: readonly string[],
 ): boolean {
   let current: ESTree.Node = node;
   while (true) {
-    if (hasSafetyJustificationBefore(sourceCode, current, node, pattern)) return true;
+    if (hasSafetyJustificationBefore(sourceCode, current, node, markers)) return true;
     if (commentOwnerKinds.has(current.type)) {
       const exportDeclaration = current.parent;
       return (
         exportDeclaration.type === "ExportNamedDeclaration" &&
         exportDeclaration.declaration === current &&
-        hasSafetyJustificationBefore(sourceCode, exportDeclaration, node, pattern)
+        hasSafetyJustificationBefore(sourceCode, exportDeclaration, node, markers)
       );
     }
     if (current.parent.type === "Program") return false;
@@ -107,15 +127,10 @@ export const requireSafetyCommentForTypeAssertionRule = defineRule({
     defaultOptions: [{ markers: ["SAFETY"] }],
   },
   createOnce(context) {
-    const patterns = new Map<string, RegExp>();
-
     const checkAssertion = (node: TypeAssertion) => {
       if (isConstAssertion(node)) return;
       const markers = configuredSafetyMarkers(context.options?.[0]);
-      const patternKey = markers.join("\u0000");
-      const pattern = patterns.get(patternKey) ?? markerPattern(markers);
-      patterns.set(patternKey, pattern);
-      if (hasSafetyComment(context.sourceCode, node, pattern)) return;
+      if (hasSafetyComment(context.sourceCode, node, markers)) return;
       context.report({
         node,
         messageId: "missingSafetyComment",
