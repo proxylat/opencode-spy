@@ -8,8 +8,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "lint": "oxlint",
-    "check": "oxlint",
+    "lint": "oxlint && oxlint --config .oxlintrc.tools.json tools/oxlint/anti-slop",
+    "check": "npm run lint",
     "test": "node --test"
   },
   "devDependencies": {

@@ -4,15 +4,72 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  lint:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      sh: ${{ steps.filter.outputs.sh }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "sh=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            FILES="$(git diff --name-only "${HEAD_SHA}~1..${HEAD_SHA}" 2>/dev/null || git ls-files)"
+          else
+            FILES="$(git diff --name-only "${BASE_SHA}..${HEAD_SHA}")"
+          fi
+          code=false
+          sh=false
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              DOCS/*|*.md|LICENSE|docs/*.png)
+                ;;
+              install.sh|bin/opencode-spy|.githooks/*)
+                sh=true
+                ;;
+              plugins/*|viewer/*|tools/*|docs/demo/*.mjs|package.json|package-lock.json|.oxlintrc.json|.oxlintrc.tools.json|*.js|*.mjs|*.ts|*.tsx)
+                code=true
+                ;;
+            esac
+          done <<< "$FILES"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "sh=$sh" >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -20,3 +77,36 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+
+  shell:
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.sh == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Syntax and ShellCheck
+        run: |
+          bash -n install.sh bin/opencode-spy .githooks/pre-push
+          shellcheck install.sh bin/opencode-spy .githooks/pre-push
+
+  ci-gate:
+    needs: [changes, lint, shell]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify upstream jobs
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_LINT: ${{ needs.lint.result }}
+          RES_SHELL: ${{ needs.shell.result }}
+        run: |
+          for r in "$RES_CHANGES" "$RES_LINT" "$RES_SHELL"; do
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "::error::Upstream job failed with status: $r"
+              exit 1
+            fi
+          done
