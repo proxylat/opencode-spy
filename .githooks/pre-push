@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${LAB_CHECK_ACTIVE:-0}" != "1" ] && command -v lab-check >/dev/null 2>&1; then
+  exec lab-check --full
+fi
+
+bash -n install.sh bin/opencode-spy
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck install.sh bin/opencode-spy
+fi
+npm run lint
+npm test

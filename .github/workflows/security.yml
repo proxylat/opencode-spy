@@ -1,0 +1,263 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      workflows: ${{ steps.filter.outputs.workflows }}
+      deps: ${{ steps.filter.outputs.deps }}
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "workflows=true" >> "$GITHUB_OUTPUT"
+            echo "deps=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "workflows=false" >> "$GITHUB_OUTPUT"
+            echo "deps=true" >> "$GITHUB_OUTPUT"
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            FILES="$(git diff --name-only "${HEAD_SHA}~1..${HEAD_SHA}" 2>/dev/null || git ls-files)"
+          else
+            FILES="$(git diff --name-only "${BASE_SHA}..${HEAD_SHA}")"
+          fi
+          workflows=false
+          deps=false
+          code=false
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              DOCS/*|*.md|LICENSE|docs/*.png)
+                ;;
+              .github/workflows/*)
+                workflows=true
+                ;;
+              package.json|package-lock.json|osv-scanner.toml)
+                deps=true
+                ;;
+              *.ts|*.tsx|*.js|*.mjs|*.sh|bin/opencode-spy|.githooks/*)
+                code=true
+                ;;
+            esac
+          done <<< "$FILES"
+          echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  gitleaks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cache gitleaks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/gitleaks
+          key: ${{ runner.os }}-gitleaks-8.30.1
+      - name: Gitleaks secret scan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          GITLEAKS_DIR="$HOME/.local/gitleaks"
+          if [ ! -x "$GITLEAKS_DIR/gitleaks" ]; then
+            mkdir -p "$GITLEAKS_DIR"
+            TARBALL="${RUNNER_TEMP:-$GITLEAKS_DIR}/gitleaks.tar.gz"
+            curl -fsSL -o "$TARBALL" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+            echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $TARBALL" | sha256sum -c -
+            tar -xzf "$TARBALL" -C "$GITLEAKS_DIR" gitleaks
+            rm -f "$TARBALL"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            "$GITLEAKS_DIR/gitleaks" git --ignore-gitleaks-allow --redact --verbose --log-opts="${BASE_SHA}..${HEAD_SHA}"
+          else
+            "$GITLEAKS_DIR/gitleaks" git --ignore-gitleaks-allow --redact --verbose
+          fi
+
+  trufflehog:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
+
+  osv-scanner:
+    needs: [changes]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.deps == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OSV-Scanner dependency audit
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+
+  semgrep:
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.code == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache semgrep
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+          key: ${{ runner.os }}-semgrep-1.188.0
+      - name: Run semgrep
+        run: |
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          export PATH="$PIPX_BIN_DIR:$PATH"
+          command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
+          semgrep --config p/default --metrics off --disable-version-check --disable-nosem --error .
+
+  workflow-lint:
+    needs: [changes]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.changes.outputs.workflows == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache zizmor and pinact
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+            ~/go/bin
+          key: ${{ runner.os }}-zizmor-1.33.1-pinact-5.0.2
+      - name: Run zizmor and pinact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          export PATH="$PIPX_BIN_DIR:$HOME/go/bin:$PATH"
+          command -v zizmor >/dev/null 2>&1 || pipx install 'zizmor==1.33.1'
+          command -v pinact >/dev/null 2>&1 || go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
+          zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+          pinact run --fix=false --verify-comment
+
+  policy:
+    if: github.event_name != 'schedule' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Co-authored-by, diff size, and subject style
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          event = os.environ["EVENT_NAME"]
+          base = os.environ.get("BASE_SHA", "").strip()
+          head = os.environ.get("HEAD_SHA", "").strip()
+          rng = f"{head}~1..{head}" if not base or base == "0" * 40 else f"{base}..{head}"
+          log = subprocess.run(["git", "log", "--format=%H%x1f%s%x1f%b%x1e", rng], capture_output=True, text=True, check=False)
+          failed = False
+          for rec in log.stdout.split("\x1e"):
+              rec = rec.strip()
+              if not rec: continue
+              parts = rec.split("\x1f", 2)
+              sha = parts[0][:7]
+              subj = parts[1].strip() if len(parts) > 1 else ""
+              body = parts[2] if len(parts) > 2 else ""
+              if re.search(r"^Co-authored-by:", subj + "\n" + body, re.I | re.M):
+                  print(f"::error::Forbidden Co-authored-by trailer in commit {sha}")
+                  failed = True
+              if event == "push" and subj and not subj.startswith("Merge "):
+                  if len(subj) > 50 or re.match(r"^(fix|feat)(\([^)]*\))?:", subj, re.I) or not re.match(r"^[a-z0-9][a-z0-9_,/-]*: \S.*$", subj):
+                      print(f"::warning::Commit {sha} subject style: {subj}")
+          if event == "pull_request":
+              title = os.environ.get("PR_TITLE", "").strip()
+              if len(title) > 50 or re.match(r"^(fix|feat)(\([^)]*\))?:", title, re.I) or not re.match(r"^[a-z0-9][a-z0-9_,/-]*: \S.*$", title):
+                  print(f"::warning::PR title style: {title}")
+          stat = subprocess.run(["git", "diff", "--numstat", rng], capture_output=True, text=True, check=False)
+          loc = sum(int(c[0]) + int(c[1]) for line in stat.stdout.splitlines() for c in [line.split("\t")] if len(c) >= 2 and c[0].isdigit() and c[1].isdigit())
+          if loc >= 500:
+              print(f"::warning::Change touches {loc} lines (>=500 LOC); consider splitting.")
+          sys.exit(1 if failed else 0)
+          PY
+
+  ci-gate:
+    needs: [changes, gitleaks, trufflehog, osv-scanner, semgrep, workflow-lint, policy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify upstream jobs
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_GITLEAKS: ${{ needs.gitleaks.result }}
+          RES_TRUFFLEHOG: ${{ needs.trufflehog.result }}
+          RES_OSV: ${{ needs.osv-scanner.result }}
+          RES_SEMGREP: ${{ needs.semgrep.result }}
+          RES_WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
+          RES_POLICY: ${{ needs.policy.result }}
+        run: |
+          for r in "$RES_CHANGES" "$RES_GITLEAKS" "$RES_TRUFFLEHOG" "$RES_OSV" "$RES_SEMGREP" "$RES_WORKFLOW_LINT" "$RES_POLICY"; do
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "::error::Upstream job failed with status: $r"
+              exit 1
+            fi
+          done
